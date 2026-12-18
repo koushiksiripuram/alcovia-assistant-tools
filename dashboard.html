@@ -1,0 +1,139 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Alcovia API test dashboard</title>
+  <style>
+    :root { color-scheme: light; --ink:#17223b; --muted:#64708a; --line:#dfe5ef; --paper:#f5f7fb; --blue:#315fe8; --green:#147a52; --red:#b42318; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--paper); color:var(--ink); font:15px/1.5 "Segoe UI",Arial,sans-serif; }
+    header { background:#fff; border-bottom:1px solid var(--line); padding:22px max(24px,calc((100vw - 1120px)/2)); }
+    h1 { margin:0; font-size:22px; letter-spacing:-.02em; }
+    header p { margin:4px 0 0; color:var(--muted); }
+    main { max-width:1120px; margin:26px auto; padding:0 20px; display:grid; grid-template-columns:minmax(0,1fr) minmax(300px,.9fr); gap:18px; align-items:start; }
+    section { background:#fff; border:1px solid var(--line); border-radius:12px; padding:20px; box-shadow:0 3px 12px #1d31520a; }
+    h2 { font-size:16px; margin:0 0 16px; }
+    label { display:block; font-weight:600; margin:13px 0 6px; }
+    select, textarea { width:100%; border:1px solid #cbd4e2; border-radius:8px; padding:10px 12px; color:var(--ink); background:#fff; font:14px/1.5 ui-monospace,Consolas,monospace; }
+    select { font-family:inherit; }
+    textarea { min-height:365px; resize:vertical; tab-size:2; }
+    .endpoint { color:var(--muted); font:13px ui-monospace,Consolas,monospace; margin:8px 0; }
+    .description { color:var(--muted); min-height:24px; font-size:13px; }
+    .actions { display:flex; gap:9px; align-items:center; margin-top:13px; }
+    button { border:0; border-radius:8px; background:var(--blue); color:#fff; font-weight:650; padding:10px 16px; cursor:pointer; }
+    button.secondary { background:#edf1fa; color:var(--ink); }
+    button:disabled { opacity:.55; cursor:wait; }
+    pre { margin:0; min-height:240px; max-height:560px; overflow:auto; background:#f7f9fc; border:1px solid var(--line); border-radius:8px; padding:14px; white-space:pre-wrap; overflow-wrap:anywhere; font:13px/1.55 ui-monospace,Consolas,monospace; }
+    .result-meta { display:flex; justify-content:space-between; align-items:center; min-height:28px; margin-bottom:8px; color:var(--muted); font-size:13px; }
+    .ok { color:var(--green); font-weight:700; } .bad { color:var(--red); font-weight:700; }
+    .history { list-style:none; margin:12px 0 0; padding:0; display:grid; gap:7px; }
+    .history li { display:flex; justify-content:space-between; gap:10px; font-size:12px; color:var(--muted); border-top:1px solid var(--line); padding-top:7px; }
+    .notice { color:var(--muted); font-size:12px; margin:12px 0 0; }
+    @media (max-width:760px) { main { grid-template-columns:1fr; margin-top:16px; } textarea { min-height:280px; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Alcovia API test dashboard</h1>
+    <p>Choose a tool, edit its JSON request, and inspect the response.</p>
+  </header>
+  <main>
+    <section aria-labelledby="request-title">
+      <h2 id="request-title">Request</h2>
+      <label for="tool">Tool</label>
+      <select id="tool"><option>Loading tools…</option></select>
+      <div class="endpoint" id="endpoint">POST /tools/…</div>
+      <div class="description" id="description"></div>
+      <label for="body">JSON body</label>
+      <textarea id="body" spellcheck="false" aria-label="JSON request body"></textarea>
+      <div class="actions">
+        <button id="send">Send request</button>
+        <button class="secondary" id="format" type="button">Format JSON</button>
+      </div>
+      <p class="notice">Requests go to this server at <span id="origin"></span>. Write tools change local runtime data.</p>
+    </section>
+    <section aria-labelledby="response-title">
+      <h2 id="response-title">Response</h2>
+      <div class="result-meta"><span id="status">No request sent</span><span id="elapsed"></span></div>
+      <pre id="response" aria-live="polite">Your API response will appear here.</pre>
+      <h2 style="margin-top:20px">Recent requests</h2>
+      <ul class="history" id="history"><li>No requests yet</li></ul>
+    </section>
+  </main>
+<script>
+(() => {
+  const samples = {
+    list_students: {caller_id:"P001",role:"parent",args:{}},
+    get_roadmap: {caller_id:"ST001",role:"teen",args:{student_id:"ST001"}},
+    list_sessions: {caller_id:"ST001",role:"teen",args:{student_id:"ST001",status:"upcoming"}},
+    get_progress: {caller_id:"P012",role:"parent",args:{student_id:"ST012",from:"2026-11-01",to:"2026-12-21"}},
+    search_faqs: {caller_id:"ST004",role:"teen",args:{query:"how long is a mentor session"}},
+    reschedule_session: {caller_id:"P014",role:"parent",args:{session_id:"S005",new_datetime:"2026-12-28T17:30:00+05:30"}},
+    escalate_to_coach: {caller_id:"P009",role:"parent",args:{student_id:"ST009",reason:"mentor_change",summary:"Parent asked to change the student's mentor."}},
+    log_feedback: {caller_id:"ST010",role:"teen",args:{student_id:"ST010",text:"The last workshop was too fast."}}
+  };
+  const $ = id => document.getElementById(id);
+  const toolSelect = $('tool');
+  const history = [];
+  $('origin').textContent = location.origin;
+  function selectTool(name) {
+    const tool = window.toolCatalog?.find(item => item.name === name);
+    $('endpoint').textContent = `POST /tools/${name}`;
+    $('description').textContent = tool?.description || '';
+    $('body').value = JSON.stringify(samples[name] || {caller_id:'',role:'teen',args:{}}, null, 2);
+  }
+  async function loadTools() {
+    try {
+      const response = await fetch('/tools');
+      if (!response.ok) throw new Error(`GET /tools returned ${response.status}`);
+      const data = await response.json();
+      window.toolCatalog = data.tools || [];
+      toolSelect.replaceChildren(...window.toolCatalog.map(tool => {
+        const option = document.createElement('option'); option.value = tool.name; option.textContent = tool.name; return option;
+      }));
+      toolSelect.addEventListener('change', () => selectTool(toolSelect.value));
+      if (window.toolCatalog.length) selectTool(window.toolCatalog[0].name);
+    } catch (error) {
+      toolSelect.replaceChildren(new Option('Could not load tools',''));
+      $('response').textContent = error.message;
+      $('status').textContent = 'Server unavailable'; $('status').className = 'bad';
+    }
+  }
+  function drawHistory() {
+    const list = $('history'); list.replaceChildren();
+    if (!history.length) { const li=document.createElement('li'); li.textContent='No requests yet'; list.append(li); return; }
+    history.slice(0,8).forEach(item => {
+      const li=document.createElement('li');
+      const left=document.createElement('span'); left.textContent=`POST ${item.tool}`;
+      const right=document.createElement('span'); right.textContent=`${item.status} · ${item.time}`; right.className=item.status<400?'ok':'bad';
+      li.append(left,right); list.append(li);
+    });
+  }
+  $('format').addEventListener('click', () => {
+    try { $('body').value = JSON.stringify(JSON.parse($('body').value), null, 2); $('status').textContent='JSON formatted'; $('status').className=''; }
+    catch (error) { $('status').textContent=`Invalid JSON: ${error.message}`; $('status').className='bad'; }
+  });
+  $('send').addEventListener('click', async () => {
+    const button=$('send'); let payload;
+    try { payload=JSON.parse($('body').value); }
+    catch(error) { $('status').textContent=`Invalid JSON: ${error.message}`; $('status').className='bad'; return; }
+    button.disabled=true; $('status').textContent='Sending…'; $('status').className=''; $('elapsed').textContent='';
+    const start=performance.now();
+    try {
+      const response=await fetch(`/tools/${encodeURIComponent(toolSelect.value)}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+      const text=await response.text(); let data;
+      try { data=JSON.parse(text); } catch { data=text; }
+      $('status').textContent=`HTTP ${response.status}`; $('status').className=response.ok?'ok':'bad';
+      $('elapsed').textContent=`${Math.round(performance.now()-start)} ms`;
+      $('response').textContent=typeof data==='string'?data:JSON.stringify(data,null,2);
+      history.unshift({tool:toolSelect.value,status:response.status,time:new Date().toLocaleTimeString()}); drawHistory();
+    } catch(error) {
+      $('status').textContent='Request failed'; $('status').className='bad'; $('response').textContent=error.message;
+    } finally { button.disabled=false; }
+  });
+  loadTools();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+actions_log.jsonl
+test_reports/
+__pycache__/
+.pytest_cache/
+runtime_data/
+
